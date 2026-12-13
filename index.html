@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>再入加熱與電漿黑障模擬器</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--tx:#e6edf3;--mut:#9aa7b4;--acc:#f0883e;--acc2:#58a6ff;--good:#3fb950;--bad:#f85149}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+header{padding:20px 16px 4px;max-width:1080px;margin:auto}h1{font-size:1.55rem;margin:.1em 0}.sub{color:var(--mut);margin:.2em 0 1em}
+main{max-width:1080px;margin:auto;padding:0 16px 24px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+h2{font-size:1.05rem;margin:.1em 0 .6em;color:var(--acc)}
+.presets{display:flex;flex-wrap:wrap;gap:8px}
+button{background:#21262d;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;font-size:.92rem}
+button:hover,button.on{border-color:var(--acc);color:var(--acc)}
+.ctrl{display:grid;grid-template-columns:1fr;gap:2px;margin:10px 0}
+.ctrl label{display:flex;justify-content:space-between;font-size:.92rem}.ctrl output{color:var(--acc);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:#0d1117;border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat .k{color:var(--mut);font-size:.8rem}.stat .v{font-size:1.18rem;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .u{color:var(--mut);font-size:.8rem}
+#verdict{font-size:1.02rem;font-weight:700}
+canvas{width:100%;height:auto;display:block;background:#0d1117;border:1px solid var(--line);border-radius:10px}
+.legend{color:var(--mut);font-size:.85rem}.sw{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;margin:0 3px 0 10px}
+p{margin:.45em 0}.mut{color:var(--mut);font-size:.9rem}code{background:#21262d;padding:1px 5px;border-radius:5px;font-size:.88em}
+footer{max-width:1080px;margin:auto;padding:0 16px 28px;color:var(--mut);font-size:.85rem}
+@media(min-width:760px){.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}}
+</style>
+</head>
+<body>
+<header>
+<h1>🔥 再入加熱與電漿黑障模擬器</h1>
+<p class="sub">從 122 km 再入介面開始積分飛行軌跡：氣動加熱（Sutton–Graves）、g 力負載、再入走廊與通訊黑障，一次看懂太空船回地球時最危險的幾分鐘。</p>
+</header>
+<main>
+<section class="card">
+<h2>載具預設</h2>
+<div class="presets" id="presets"></div>
+<p class="mut" id="presetNote"></p>
+<div class="cols">
+<div>
+<div class="ctrl"><label>再入速度 v<sub>e</sub><output id="oV"></output></label><input type="range" id="sV" min="5" max="22" step="0.1"></div>
+<div class="ctrl"><label>飛行路徑角 γ（負＝下降）<output id="oG"></output></label><input type="range" id="sG" min="-50" max="-0.5" step="0.1"></div>
+<div class="ctrl"><label>彈道係數 β = m/(C<sub>d</sub>A)<output id="oB"></output></label><input type="range" id="sB" min="1.7" max="4" step="0.01"></div>
+</div>
+<div>
+<div class="ctrl"><label>鼻錐曲率半徑 R<sub>n</sub><output id="oR"></output></label><input type="range" id="sR" min="-1.7" max="0.78" step="0.01"></div>
+<div class="ctrl"><label>升阻比 L/D<output id="oLD"></output></label><input type="range" id="sLD" min="0" max="1.2" step="0.05"></div>
+<div class="ctrl"><label>傾側角 bank（升力方向）<output id="oBank"></output></label><input type="range" id="sBank" min="0" max="180" step="5"></div>
+</div>
+</div>
+<p class="mut">傾側角 0°＝升力全向上（滑翔、易跳出大氣），90°＝升力全側向（等效彈道再入），180°＝升力向下（壓入大氣）。Apollo 就是靠滾轉調整傾側角來控制落點與 g 力。</p>
+</section>
+
+<section class="card">
+<h2>模擬結果</h2>
+<p id="verdict"></p>
+<div class="grid">
+<div class="stat"><div class="k">峰值駐點熱流 q̇<sub>max</sub></div><div class="v" id="rQ">–</div><div class="u" id="rQalt"></div></div>
+<div class="stat"><div class="k">輻射平衡壁溫（ε=0.85）</div><div class="v" id="rT">–</div><div class="u">°C（黑體輻射估計）</div></div>
+<div class="stat"><div class="k">峰值減速</div><div class="v" id="rG">–</div><div class="u" id="rGalt"></div></div>
+<div class="stat"><div class="k">總熱負荷 ∫q̇ dt</div><div class="v" id="rHeat">–</div><div class="u">MJ/m²（決定隔熱層厚度）</div></div>
+<div class="stat"><div class="k">電漿黑障時長（啟發式估計）</div><div class="v" id="rBlack">–</div><div class="u">通訊中斷時間</div></div>
+<div class="stat"><div class="k">射程 / 飛行時間</div><div class="v" id="rRange">–</div><div class="u" id="rTime"></div></div>
+</div>
+<p class="mut" id="analytic"></p>
+</section>
+
+<section class="card">
+<h2>軌跡與加熱曲線</h2>
+<canvas id="cvTraj" width="960" height="360"></canvas>
+<p class="legend"><span class="sw" style="background:#f0883e"></span>高度–射程軌跡<span class="sw" style="background:#f85149"></span>黑障區間</p>
+<canvas id="cvHeat" width="960" height="360"></canvas>
+<p class="legend"><span class="sw" style="background:#f0883e"></span>熱流 q̇（MW/m²）<span class="sw" style="background:#58a6ff"></span>減速（g）<span class="sw" style="background:rgba(248,81,73,.35)"></span>黑障區間</p>
+</section>
+
+<section class="card">
+<h2>再入走廊（Entry Corridor）</h2>
+<p>再入角太淺 → 彈出大氣層（overshoot，跳回太空、可能錯過回收區甚至耗盡維生）；太陡 → g 力與熱流超限（undershoot，燒毀或壓扁乘員）。兩者之間那條窄帶就是「再入走廊」——速度越高，走廊越窄，這正是月球返回（11 km/s）比近地軌道返回（7.8 km/s）難得多的原因。</p>
+<button id="btnCorridor">計算走廊圖（以目前 β、R<sub>n</sub>、L/D、傾側角）</button>
+<canvas id="cvCorr" width="960" height="440" style="margin-top:10px"></canvas>
+<p class="legend"><span class="sw" style="background:#3fb950"></span>成功再入（峰值 ≤12 g）<span class="sw" style="background:#58a6ff"></span>跳出大氣<span class="sw" style="background:#f85149"></span>超限（&gt;12 g 或撞地）<span class="sw" style="background:#fff"></span>目前設定</p>
+</section>
+
+<section class="card">
+<h2>為什麼會「黑障」？</h2>
+<p>高速再入時，飛行器前方空氣被激波壓縮加熱到數千至上萬 K，分子解離、電離，形成包覆飛行器的<b>電漿鞘</b>。當電漿頻率 f<sub>p</sub> ≈ 9√n<sub>e</sub>（n<sub>e</sub> 為電子密度）高於通訊頻率時，無線電波被反射/吸收，通訊中斷——這就是黑障。S 頻段（約 2.2 GHz）約在 n<sub>e</sub> ≳ 6×10<sup>16</sup> m<sup>−3</sup> 時被阻斷。</p>
+<p>本頁的黑障判準是<b>啟發式簡化</b>：速度 ≥ 4.5 km/s 且大氣密度 ≥ 10<sup>−5</sup> kg/m³ 時視為黑障。真實電子密度取決於速度、高度、載具形狀、隔熱材燒蝕產物與頻段，誤差可達分鐘級。歷史對照：Apollo 直接再入黑障約 3–4 分鐘；太空梭因淺角滑翔、長時間維持高速，黑障長達約 12 分鐘，後來靠 TDRS 中繼衛星從尾流方向「繞過」電漿鞘才大幅縮短。</p>
+<h2 style="margin-top:14px">物理模型與簡化（誠實標示）</h2>
+<p class="mut">運動方程：球面地球、平面運動，dh/dt = v·sinγ，dv/dt = −D/m − g·sinγ，dγ/dt = −(g/v − v/(R<sub>e</sub>+h))·cosγ + L<sub>垂直</sub>/(mv)，RK4 積分。大氣：指數模型 ρ = 1.225·exp(−h/7200 m) kg/m³（真實大氣標高隨高度變化）。阻力加速度 = ρv²/(2β)。駐點熱流用 Sutton–Graves 關係式 q̇ = 1.7415×10<sup>−4</sup>·√(ρ/R<sub>n</sub>)·v³（W/m²，地球大氣、層流駐點的經驗式）；未計輻射加熱（高速月球/火星返回時不可忽略）、紊流轉換、燒蝕與形狀效應。L/D 與 β 視為常數（真實值隨馬赫數變化）；未模擬導引律、風、地球自轉與側向運動。解析對照值用 Allen–Eggers 彈道再入近似（假設 γ 恆定、無升力、忽略重力沿軌跡分量）。</p>
+</section>
+</main>
+<footer>
+<p><b>免責聲明：</b>本站為非營利教育用途的教學模擬，模型經大幅簡化（見上），數值僅供數量級理解，<b>不是</b>飛行設計、任務規劃或安全評估依據。真實再入設計需高保真氣動熱力學與導引模擬。資料來源：Sutton &amp; Graves (1971) 駐點加熱關係式、Allen &amp; Eggers (1958) 彈道再入理論、公開的 Apollo／太空梭／聯盟號再入參數數量級。</p>
+</footer>
+<script>
+"use strict";
+const MU=3.986004418e14, RE=6371000, RHO0=1.225, HSCALE=7200, G0=9.80665;
+const K_SG=1.7415e-4;               // Sutton-Graves constant, q in W/m^2
+const H_ENTRY=122000;               // entry interface ~400,000 ft
+const BLACK_V=4500, BLACK_RHO=1e-5; // heuristic blackout criterion
+const density=h=>RHO0*Math.exp(-h/HSCALE);
+const suttonGraves=(rho,Rn,v)=>K_SG*Math.sqrt(rho/Rn)*v*v*v;      // W/m^2
+const radTempK=(q,eps)=>Math.pow(q/((eps||0.85)*5.670374419e-8),0.25);
+const isBlackout=(v,rho)=>v>=BLACK_V&&rho>=BLACK_RHO;
+// Allen-Eggers ballistic-entry analytics (constant gamma, no lift)
+function analyticBallistic(ve,gammaDeg,beta,Rn){
+  const s=Math.sin(Math.abs(gammaDeg)*Math.PI/180);
+  const aMax=ve*ve*s/(2*Math.E*HSCALE);                       // m/s^2
+  const hDecel=HSCALE*Math.log(RHO0*HSCALE/(beta*s));         // m
+  const rhoQ=beta*s/(3*HSCALE);                               // density at peak heating
+  const hHeat=HSCALE*Math.log(RHO0/rhoQ);
+  const vHeat=ve*Math.exp(-1/6);                              // v at peak heating
+  const qMax=suttonGraves(rhoQ,Rn,vHeat);
+  return {aMaxG:aMax/G0,hDecel,hHeat,vHeat,qMax};
+}
+function simulate(p,opts){
+  opts=opts||{}; const dt=opts.dt||0.2, maxT=opts.maxT||3600;
+  const lv=p.LD*Math.cos(p.bank*Math.PI/180);
+  let s=[H_ENTRY,p.ve,p.gamma*Math.PI/180,0],t=0;
+  let qMax=0,hQ=0,gMax=0,hG=0,heat=0,black=0,outcome="timeout",vEnd=p.ve;
+  const trace=[];
+  const deriv=s=>{const h=s[0],v=s[1],g=s[2],rho=density(h),ad=rho*v*v/(2*p.beta),
+    gg=MU/((RE+h)*(RE+h));
+    return [v*Math.sin(g),-ad-gg*Math.sin(g),
+      (-(gg/v-v/(RE+h))*Math.cos(g)+lv*ad/v), v*Math.cos(g)*RE/(RE+h)];};
+  for(let i=0;i<maxT/dt;i++){
+    const h=s[0],v=s[1],g=s[2],rho=density(h),ad=rho*v*v/(2*p.beta);
+    const q=suttonGraves(rho,p.Rn,v), gl=Math.hypot(ad,p.LD*ad)/G0, blk=isBlackout(v,rho);
+    if(q>qMax){qMax=q;hQ=h;} if(gl>gMax){gMax=gl;hG=h;}
+    heat+=q*dt; if(blk)black+=dt; vEnd=v;
+    if(opts.trace&&i%5===0)trace.push({t,h,x:s[3],v,q,g:gl,blk});
+    if(h<=0){outcome="impact";break;}
+    if(v<250){outcome="subsonic";break;}
+    if(h>H_ENTRY+13000&&g>0){outcome="skip";break;}
+    if(opts.earlyG&&gl>opts.earlyG){outcome="overg";break;}
+    const k1=deriv(s),k2=deriv(s.map((y,j)=>y+dt/2*k1[j])),
+          k3=deriv(s.map((y,j)=>y+dt/2*k2[j])),k4=deriv(s.map((y,j)=>y+dt*k3[j]));
+    s=s.map((y,j)=>y+dt/6*(k1[j]+2*k2[j]+2*k3[j]+k4[j])); t+=dt;
+  }
+  return {outcome,t,range:s[3],qMax,hQ,gMax,hG,heat,black,vEnd,trace};
+}
+function classify(ve,gammaDeg,p,gLimit){
+  const r=simulate({ve,gamma:gammaDeg,beta:p.beta,Rn:p.Rn,LD:p.LD,bank:p.bank},
+    {dt:0.5,maxT:2400,earlyG:gLimit||12});
+  if(r.outcome==="skip")return "skip";
+  if(r.outcome==="subsonic"&&r.gMax<=(gLimit||12))return "ok";
+  return "bad";
+}
+const PRESETS={
+ apollo:{name:"Apollo 月球返回",ve:11000,gamma:-6.5,beta:350,Rn:4.7,LD:0.3,bank:60,
+   note:"Apollo 以 11 km/s、約 −6.5° 再入，靠傾側角調變控制升力方向；實際峰值約 6.5 g、熱流約 2.7 MW/m²、黑障約 3–4 分鐘。本模型固定傾側角，故數值僅同數量級。"},
+ shuttle:{name:"太空梭 LEO 返回",ve:7800,gamma:-1.5,beta:350,Rn:0.9,LD:1.0,bank:0,
+   note:"太空梭以淺角高升力滑翔再入：熱流低、g 力小，但加熱時間長（總熱負荷大）、黑障長達約 12 分鐘。實際 L/D 隨馬赫數變化且有 S 形轉彎耗能，此處簡化。"},
+ soyuz:{name:"聯盟號 Soyuz",ve:7800,gamma:-2.0,beta:400,Rn:2.2,LD:0.2,bank:0,
+   note:"聯盟號下降艙以小升力（L/D≈0.2–0.3）再入，正常峰值約 3–4 g；若轉入純彈道模式可達 8–10 g。"},
+ capsule:{name:"彈道式太空艙",ve:7800,gamma:-3.0,beta:350,Rn:2.0,LD:0,bank:90,
+   note:"無升力彈道再入（如早期 Mercury/Vostok 概念）：軌跡最可預測，但 g 力最高——試著把 γ 調淺看它如何跳出大氣。"},
+ rv:{name:"彈道飛彈彈頭 RV",ve:7000,gamma:-25,beta:5000,Rn:0.05,LD:0,bank:90,
+   note:"再入載具（RV）刻意做成高 β、尖鼻錐：穿越大氣極快、落點精準，代價是數十 MW/m² 的熱流與數十 g。"},
+ meteor:{name:"流星（20 km/s）",ve:20000,gamma:-45,beta:2000,Rn:0.5,LD:0,bank:90,
+   note:"高速流星體：熱流達數百 MW/m²、減速數百 g——多數流星體在高空燒蝕解體（本模型未模擬燒蝕與解體）。"}
+};
+const state={ve:11000,gamma:-6.5,beta:350,Rn:4.7,LD:0.3,bank:60};
+let last=null;
+const $=id=>document.getElementById(id);
+const fmt=(x,d)=>x.toLocaleString("zh-Hant",{maximumFractionDigits:d,minimumFractionDigits:d});
+function syncControls(){
+  $("sV").value=state.ve/1000;$("sG").value=state.gamma;
+  $("sB").value=Math.log10(state.beta);$("sR").value=Math.log10(state.Rn);
+  $("sLD").value=state.LD;$("sBank").value=state.bank;
+}
+function drawAxes(ctx,W,H,x0,x1,y0,y1,xl,yl){
+  ctx.strokeStyle="#30363d";ctx.fillStyle="#9aa7b4";ctx.font="20px system-ui";ctx.lineWidth=1;
+  const L=84,R=18,T=16,B=52;
+  ctx.strokeRect(L,T,W-L-R,H-T-B);
+  for(let i=0;i<=4;i++){const xv=x0+(x1-x0)*i/4,px=L+(W-L-R)*i/4;
+    ctx.fillText(fmt(xv,Math.abs(xv)<10?1:0),px-14,H-B+28);
+    const yv=y0+(y1-y0)*i/4,py=T+(H-T-B)*(1-i/4);
+    ctx.fillText(fmt(yv,Math.abs(yv)<10?1:0),8,py+6);}
+  ctx.fillText(xl,W/2-40,H-6);ctx.save();ctx.translate(22,H/2+40);ctx.rotate(-Math.PI/2);ctx.fillText(yl,0,0);ctx.restore();
+  return {L,R,T,B,px:x=>L+(W-L-R)*(x-x0)/(x1-x0),py:y=>T+(H-T-B)*(1-(y-y0)/(y1-y0))};
+}
+function drawTraj(r){
+  const c=$("cvTraj"),ctx=c.getContext&&c.getContext("2d");if(!ctx)return;ctx.clearRect(0,0,c.width,c.height);
+  const tr=r.trace;if(!tr.length)return;
+  const xmax=Math.max(100,...tr.map(p=>p.x/1000))*1.05;
+  const a=drawAxes(ctx,c.width,c.height,0,xmax,0,130,"射程 (km)","高度 (km)");
+  ctx.lineWidth=3;
+  for(let i=1;i<tr.length;i++){ctx.strokeStyle=tr[i].blk?"#f85149":"#f0883e";ctx.beginPath();
+    ctx.moveTo(a.px(tr[i-1].x/1000),a.py(tr[i-1].h/1000));
+    ctx.lineTo(a.px(tr[i].x/1000),a.py(tr[i].h/1000));ctx.stroke();}
+}
+function drawHeat(r){
+  const c=$("cvHeat"),ctx=c.getContext&&c.getContext("2d");if(!ctx)return;ctx.clearRect(0,0,c.width,c.height);
+  const tr=r.trace;if(!tr.length)return;
+  const tmax=Math.max(10,tr[tr.length-1].t);
+  const ymax=Math.max(0.5,...tr.map(p=>Math.max(p.q/1e6,p.g)))*1.1;
+  const a=drawAxes(ctx,c.width,c.height,0,tmax,0,ymax,"時間 (s)","MW/m² 或 g");
+  ctx.fillStyle="rgba(248,81,73,.16)";
+  tr.forEach(p=>{if(p.blk)ctx.fillRect(a.px(p.t),a.T,Math.max(2,(c.width-a.L-a.R)/tr.length),c.height-a.T-a.B);});
+  const line=(get,col)=>{ctx.strokeStyle=col;ctx.lineWidth=3;ctx.beginPath();
+    tr.forEach((p,i)=>{const X=a.px(p.t),Y=a.py(get(p));i?ctx.lineTo(X,Y):ctx.moveTo(X,Y);});ctx.stroke();};
+  line(p=>p.q/1e6,"#f0883e");line(p=>p.g,"#58a6ff");
+}
+function update(){
+  $("oV").textContent=(state.ve/1000).toFixed(1)+" km/s";
+  $("oG").textContent=state.gamma.toFixed(1)+"°";
+  $("oB").textContent=fmt(state.beta,0)+" kg/m²";
+  $("oR").textContent=state.Rn>=1?state.Rn.toFixed(2)+" m":fmt(state.Rn*100,0)+" cm";
+  $("oLD").textContent=state.LD.toFixed(2);
+  $("oBank").textContent=state.bank+"°";
+  const r=simulate(state,{trace:true});last=r;
+  const verdicts={subsonic:"✅ 成功再入：減速至次音速（進入降落傘/滑翔著陸階段）",
+    skip:"🛰️ 跳出大氣層（overshoot）：角度太淺或升力太強，被彈回太空",
+    impact:"💥 以高速撞擊地面：減速不足（β 太高或角度太陡）",
+    timeout:"⏱️ 模擬逾時：長時間滑翔未減速完畢"};
+  $("verdict").textContent=verdicts[r.outcome]+(r.outcome==="impact"?"（撞擊速度 "+fmt(r.vEnd,0)+" m/s）":"");
+  $("verdict").style.color=r.outcome==="subsonic"?"var(--good)":"var(--bad)";
+  $("rQ").textContent=(r.qMax/1e6).toFixed(2)+" MW/m²";
+  $("rQalt").textContent="於高度 "+(r.hQ/1000).toFixed(0)+" km";
+  $("rT").textContent=fmt(radTempK(r.qMax)-273.15,0);
+  $("rG").textContent=r.gMax.toFixed(1)+" g";
+  $("rGalt").textContent="於高度 "+(r.hG/1000).toFixed(0)+" km";
+  $("rHeat").textContent=fmt(r.heat/1e6,0);
+  $("rBlack").textContent=r.black>=60?(r.black/60).toFixed(1)+" 分鐘":r.black.toFixed(0)+" 秒";
+  $("rRange").textContent=fmt(r.range/1000,0)+" km";
+  $("rTime").textContent="飛行 "+(r.t>=60?(r.t/60).toFixed(1)+" 分鐘":r.t.toFixed(0)+" 秒");
+  const an=analyticBallistic(state.ve,state.gamma,state.beta,state.Rn);
+  $("analytic").textContent="Allen–Eggers 彈道近似對照（無升力、γ 恆定）：峰值減速 "+an.aMaxG.toFixed(1)+
+    " g（高度 "+(an.hDecel/1000).toFixed(0)+" km）、峰值熱流 "+(an.qMax/1e6).toFixed(2)+
+    " MW/m²（高度 "+(an.hHeat/1000).toFixed(0)+" km，速度降至再入速度的 e^(−1/6)≈85%）。有升力或淺角時與數值積分差異會變大——這正是近似的適用邊界。";
+  drawTraj(r);drawHeat(r);
+}
+function drawCorridor(){
+  const c=$("cvCorr"),ctx=c.getContext&&c.getContext("2d");if(!ctx)return;
+  const vMin=6,vMax=13,gMin=-14,gMax=-0.5,NV=36,NG=28;
+  const a=drawAxes(ctx,c.width,c.height,vMin,vMax,gMin,gMax,"再入速度 (km/s)","γ (°)");
+  const cw=(c.width-a.L-a.R)/NV,ch=(c.height-a.T-a.B)/NG;
+  const cols={ok:"#3fb950",skip:"#58a6ff",bad:"#f85149"};
+  for(let i=0;i<NV;i++)for(let j=0;j<NG;j++){
+    const ve=(vMin+(vMax-vMin)*(i+0.5)/NV)*1000;
+    const gam=gMin+(gMax-gMin)*(j+0.5)/NG;
+    ctx.fillStyle=cols[classify(ve,gam,state,12)];
+    ctx.fillRect(a.L+i*cw,a.T+(NG-1-j)*ch,cw+1,ch+1);
+  }
+  ctx.strokeStyle="#30363d";ctx.strokeRect(a.L,a.T,c.width-a.L-a.R,c.height-a.T-a.B);
+  if(state.ve/1000>=vMin&&state.ve/1000<=vMax&&state.gamma>=gMin&&state.gamma<=gMax){
+    ctx.fillStyle="#fff";ctx.beginPath();
+    ctx.arc(a.px(state.ve/1000),a.py(state.gamma),7,0,7);ctx.fill();
+    ctx.strokeStyle="#000";ctx.stroke();
+  }
+}
+function applyPreset(key){
+  const p=PRESETS[key];if(!p)return;
+  Object.assign(state,{ve:p.ve,gamma:p.gamma,beta:p.beta,Rn:p.Rn,LD:p.LD,bank:p.bank});
+  $("presetNote").textContent=p.note;
+  document.querySelectorAll("#presets button").forEach(b=>b.classList.toggle("on",b.dataset.k===key));
+  syncControls();update();
+}
+Object.keys(PRESETS).forEach(k=>{
+  const b=document.createElement("button");b.textContent=PRESETS[k].name;b.dataset.k=k;b.className="preset";
+  b.onclick=()=>applyPreset(k);$("presets").appendChild(b);
+});
+const bind=(id,fn)=>$(id).addEventListener("input",e=>{fn(parseFloat(e.target.value));update();});
+bind("sV",x=>state.ve=x*1000);bind("sG",x=>state.gamma=x);
+bind("sB",x=>state.beta=Math.pow(10,x));bind("sR",x=>state.Rn=Math.pow(10,x));
+bind("sLD",x=>state.LD=x);bind("sBank",x=>state.bank=x);
+$("btnCorridor").addEventListener("click",drawCorridor);
+applyPreset("apollo");
+window.__app={state,PRESETS,applyPreset,simulate,classify,density,suttonGraves,radTempK,
+  isBlackout,analyticBallistic,get last(){return last;},
+  constants:{MU,RE,RHO0,HSCALE,G0,K_SG,H_ENTRY}};
+</script>
+</body>
+</html>
